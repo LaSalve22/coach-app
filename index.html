@@ -577,7 +577,7 @@ input.done{border-color:transparent;background:rgba(52,211,153,.1);color:#bff3dc
 <div class="conf" id="conf"></div>
 
 <script>
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", {updateViaCache: "none"}).catch(() => {});
 fetch("programme.json", {cache: "no-cache"}).then(r => r.json()).then(demarrer).catch(() => {
   document.body.insertAdjacentHTML("afterbegin", '<div class="card" style="margin:60px 16px"><h2>Programme introuvable</h2><p class="dek">Vérifie ta connexion puis relance l\'app.</p></div>');
 });
