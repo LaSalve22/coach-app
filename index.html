@@ -413,7 +413,8 @@ input.done{border-color:transparent;background:rgba(52,211,153,.1);color:#bff3dc
     <h2>Sauvegarde et bilan</h2>
     <p class="dek" id="bk-dek">Tes séances sont enregistrées sur cet iPhone. Envoie-les au coach pour un bilan : ça te fait aussi une sauvegarde.</p>
     <div class="bk-b"><button type="button" class="btn" id="bk-send">Envoyer au coach</button>
-    <button type="button" class="btn ghost" id="bk-imp">Importer une sauvegarde</button></div>
+    <button type="button" class="btn ghost" id="bk-paste">Coller un code de sauvegarde</button>
+    <button type="button" class="btn ghost" id="bk-imp">Importer un fichier</button></div>
     <input type="file" id="bk-file" accept="application/json,.json" hidden>
   </div>
   <div class="sync" id="sync"><i></i><span>Chargement du suivi…</span></div>
@@ -1642,16 +1643,35 @@ $("bk-send").addEventListener("click", async () => {
   vibre(20); majBk();
 });
 $("bk-imp").addEventListener("click", () => $("bk-file").click());
+function lireSauvegarde(txt) {   // fichier JSON, ou code « COACH1:… » (base64) collé depuis le chat
+  txt = String(txt || "").trim();
+  if (/^COACH1:/i.test(txt)) {
+    const bin = atob(txt.slice(7).replace(/[^A-Za-z0-9+/=]/g, ""));
+    txt = new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+  }
+  const o = JSON.parse(txt); if (!o || (!o.seances && !o.pesees)) throw new Error("format");
+  return o;
+}
+function importer(txt) {
+  let o;
+  try { o = lireSauvegarde(txt); } catch (e) { setSync(false, "Ce n'est pas une sauvegarde Coach"); alert("Ce n'est pas une sauvegarde Coach : rien n'a été importé."); return; }
+  const avant = Object.keys(S.seances).length + Object.keys(S.pesees).length;
+  fusionLocale(o); saveLocal();
+  const apres = Object.keys(S.seances).length + Object.keys(S.pesees).length;
+  const ns = Object.values(S.seances).filter(faite).length, np = Object.values(S.pesees).filter(v => v && !v.supprime).length;
+  setSync(true, "Sauvegarde importée : " + Math.max(0, apres - avant) + " élément(s) ajouté(s)");
+  vibre(20); refresh();
+  alert("Sauvegarde importée ✓\n" + ns + " séance" + (ns > 1 ? "s" : "") + " et " + np + " pesée" + (np > 1 ? "s" : "") + " dans l'app.");
+}
 $("bk-file").addEventListener("change", ev => {
   const f = ev.target.files && ev.target.files[0]; if (!f) return;
-  f.text().then(txt => {
-    const o = JSON.parse(txt); if (!o || (!o.seances && !o.pesees)) throw new Error("format");
-    const avant = Object.keys(S.seances).length + Object.keys(S.pesees).length;
-    fusionLocale(o); saveLocal();
-    const apres = Object.keys(S.seances).length + Object.keys(S.pesees).length;
-    setSync(true, "Sauvegarde importée : " + Math.max(0, apres - avant) + " élément(s) ajouté(s), le reste mis à jour");
-    refresh();
-  }).catch(() => setSync(false, "Ce fichier n'est pas une sauvegarde Coach")).then(() => { ev.target.value = ""; });
+  f.text().then(importer).then(() => { ev.target.value = ""; });
+});
+$("bk-paste").addEventListener("click", async () => {
+  let txt = "";
+  try { if (navigator.clipboard && navigator.clipboard.readText) txt = await navigator.clipboard.readText(); } catch (e) {}
+  if (!/^\s*(COACH1:|\{)/i.test(txt || "")) txt = prompt("Colle ici le code de sauvegarde envoyé par le coach :") || "";
+  if (txt.trim()) importer(txt);
 });
 
 function renderProfil() {
