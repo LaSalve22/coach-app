@@ -179,6 +179,27 @@ a{color:inherit}
 .days .on i::after{content:"";width:10px;height:6px;border-left:2.5px solid #fff;border-bottom:2.5px solid #fff;transform:translateY(-1px) rotate(-45deg)}
 .days .td{color:var(--txt)}
 .days .td i{border-color:var(--acc);border-style:solid}
+.days .miss i{border:1.5px solid var(--bad);background:rgba(255,107,107,.12)}
+.days .miss i::after{content:"";width:9px;height:1.5px;background:var(--bad)}
+.days .late i{border:1.5px solid var(--warn);background:rgba(251,191,119,.12)}
+.days .plan i{border:1.5px solid var(--line2);border-style:solid}
+.days .plan i::after{content:"";width:5px;height:5px;border-radius:50%;background:var(--mut)}
+.days .td i{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--acc)}
+.wk2 h3 .bon{font-size:12px;color:var(--ok);font-weight:800;white-space:nowrap}
+.rattrap{border-left:3px solid var(--bad)}
+.rattrap h3{margin:0 0 8px;font-size:15px}
+.rattrap .rl{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.rattrap .rl div{flex:1;min-width:0}
+.rattrap .rl b{display:block;font-size:14.5px}
+.rattrap .rl small{color:var(--mut);font-size:12px;font-weight:700}
+.rattrap .dek{margin:8px 0 0}
+.rattrap .pill{background:rgba(47,107,255,.18);color:#8fb0ff}
+.hero .k.late{color:var(--warn)}
+.badge-etat{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:99px;font-size:10.5px;font-weight:800;vertical-align:1px;background:rgba(47,107,255,.16);color:var(--acc)}
+.badge-etat.ok{background:rgba(52,211,153,.14);color:var(--ok)}
+.badge-etat.warn{background:rgba(251,191,119,.14);color:var(--warn)}
+.badge-etat.bad{background:rgba(255,107,107,.14);color:var(--bad)}
+.badge-etat.mut{background:var(--card2);color:var(--mut)}
 .note{border-left:3px solid var(--acc);color:#d4d9e3;font-size:14px}
 .note b{display:block;font-size:12px;color:var(--acc2);margin-bottom:4px;text-transform:uppercase;letter-spacing:.05em}
 .hscroll{display:flex;gap:10px;overflow-x:auto;margin:0 -16px;padding:2px 16px 6px;scroll-snap-type:x mandatory;scrollbar-width:none}
@@ -213,6 +234,7 @@ a{color:inherit}
   <header class="top"><div><div class="eyebrow" id="h-date"></div><h1 id="h-hello">Bonjour</h1></div><a class="avatar" href="#profil" id="h-av" aria-label="Profil"></a></header>
   <div id="hero"></div>
   <div class="card" id="wkcard"></div>
+  <div class="card rattrap" id="rattrap" hidden></div>
   <div class="card k3" id="wkkpi"></div>
   <div class="card" id="santecard"></div>
   <div id="notecoach"></div>
@@ -874,6 +896,47 @@ function firstLogDate() { const ds = Object.values(S.seances).map(d => d.date).f
 function faite(d) { return d && (Object.keys(d.sets || {}).length || Object.keys(d.wod || {}).length); }
 function docsFaits() { return Object.values(S.seances).filter(faite).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.u || 0) - (a.u || 0)); }
 
+/* ================= calendrier : date prévue, statut, assiduité ================= */
+const JOURS_L = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+function addJ(s, n) { const d = parseD(s); d.setDate(d.getDate() + n); return ymd(d); }
+function jourIdx(s) { const m = String(s.jour || "").toLowerCase().match(/lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche/); return m ? JOURS_L.indexOf(m[0]) : -1; }
+function lundiSem(s) { return lundi(dateSem(W_OF[s.id] ? W_OF[s.id].num : 1)); }
+function datePrevue(s) { const j = jourIdx(s); return addJ(lundiSem(s), j < 0 ? 6 : j); }
+function finSemaine(s) { return addJ(lundiSem(s), 6); }
+function obligatoire(s) { return !/bonus/i.test(String(s.jour || "")); }
+function valeurSeance(s) {
+  const d = docDe(s); if (!faite(d)) return 0;
+  if (Object.keys(d.wod || {}).length) return 1;
+  const n = compte(s); return n.tot ? Math.min(1, n.ok / n.tot) : 1;
+}
+function statutSeance(s, auj) {
+  auj = auj || today();
+  const d = docDe(s), fin = finSemaine(s), dp = datePrevue(s);
+  if (faite(d)) return {etat: d.date > fin ? "rattrapee" : "faite", val: valeurSeance(s), date: d.date, prevue: dp};
+  if (auj > fin) return {etat: "manquee", val: 0, prevue: dp};
+  if (auj === dp) return {etat: "jour", val: 0, prevue: dp};
+  if (auj > dp) return {etat: "retard", val: 0, prevue: dp};
+  return {etat: "avenir", val: 0, prevue: dp};
+}
+function assiduite() {
+  const auj = today(), parSem = {}, manquees = [], rattrapees = [];
+  let som = 0, nb_ = 0, bonus = 0;
+  P.semaines.forEach(w => w.seances.forEach(s => {
+    const st = statutSeance(s, auj);
+    if (!obligatoire(s)) { if (st.etat === "faite" || st.etat === "rattrapee") bonus++; return; }
+    if (st.etat === "rattrapee") rattrapees.push(s.id);
+    if (st.etat === "manquee" || (st.etat === "rattrapee" && st.val < 1)) manquees.push(s);
+    const echue = st.etat === "manquee" || st.etat === "faite" || st.etat === "rattrapee";
+    if (!echue) return;
+    som += st.val; nb_++;
+    const p = parSem[w.num] = parSem[w.num] || {som: 0, n: 0, prevues: 0, close: auj > finSemaine(s)};
+    p.som += st.val; p.n++;
+  }));
+  P.semaines.forEach(w => { if (parSem[w.num]) parSem[w.num].prevues = w.seances.filter(obligatoire).length; });
+  const pct = {}; Object.keys(parSem).forEach(k => { const p = parSem[k]; pct[k] = Math.round(p.som / (p.close ? p.prevues : p.n) * 100); });
+  return {taux: nb_ ? som / nb_ : null, n: nb_, parSemaine: pct, manquees, rattrapees, bonus};
+}
+
 function derniere(k, sauf) {
   let best = null;
   Object.values(S.seances).forEach(d => {
@@ -1007,15 +1070,18 @@ function renderAccueil() {
   const B = bilan(), wi = idxSemCourante(), w = P.semaines[wi];
 
   /* séance à faire */
-  const JS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"], auj = now.getDay();
-  const jourDe = s => { const m = String(s.jour || "").toLowerCase().match(/dimanche|lundi|mardi|mercredi|jeudi|vendredi|samedi/); return m ? JS.indexOf(m[0]) : -1; };
+  const AS = assiduite(), td0 = today();
   const todo = w.seances.filter(s => { const n = compte(s); return n.ok < n.tot; });
-  const encours = todo.find(s => compte(s).ok > 0);
-  const next = encours || todo.find(s => { const j = jourDe(s); return j < 0 || (j || 7) >= (auj || 7); }) || todo[0];
+  const encours = Object.values(SBYID).find(s => { const n = compte(s), d = docDe(s); return n.ok > 0 && n.ok < n.tot && d && d.date === td0; });
+  const etat = s => statutSeance(s).etat;
+  const duJour = todo.find(s => etat(s) === "jour" && obligatoire(s)) || todo.find(s => etat(s) === "jour"), enRetard = todo.find(s => etat(s) === "retard" && obligatoire(s)), aVenir = todo.filter(s => etat(s) === "avenir").sort((a, b) => datePrevue(a) < datePrevue(b) ? -1 : 1)[0];
+  const next = encours || duJour || enRetard || aVenir || AS.manquees[0];
   if (next) {
     const n = compte(next), nEx = next.blocs.reduce((a, b) => a + b.exercices.length, 0), pc = n.tot ? Math.round(n.ok / n.tot * 100) : 0;
+    const e = etat(next), jl = JOURS_L[jourIdx(next)] || "";
+    const kick = n.ok ? "Séance en cours" : e === "jour" ? "Aujourd'hui" + (obligatoire(next) ? "" : " · bonus, si tu es frais") : e === "retard" ? "En retard · prévue " + jl : e === "manquee" ? "À rattraper · S" + W_OF[next.id].num + ", prévue le " + dCourt(datePrevue(next)) : "Prochaine séance · " + (next.jour || "Semaine " + w.num);
     const ph = (() => { for (const b of next.blocs) for (const e of b.exercices) if (e.photo && charge(e)) return photo(e, 0); return null; })();
-    $("hero").innerHTML = '<article class="hero' + (ph ? " ph" : "") + '" style="--c:' + (COL[next.type] || "var(--acc)") + '">' + (ph ? '<i class="hbg" style="background-image:url(\'' + ph + '\')"></i>' : "") + '<div class="k">' + (n.ok ? "Séance en cours" : "Prochaine séance") + " · " + esc(next.jour || "Semaine " + w.num) + "</div>" +
+    $("hero").innerHTML = '<article class="hero' + (ph ? " ph" : "") + '" style="--c:' + (COL[next.type] || "var(--acc)") + '">' + (ph ? '<i class="hbg" style="background-image:url(\'' + ph + '\')"></i>' : "") + '<div class="k' + (e === "retard" || e === "manquee" ? " late" : "") + '">' + esc(kick) + "</div>" +
       "<h2>" + esc(next.nom) + '</h2><div class="hmeta num"><span>' + esc(next.duree_min) + " min</span><i></i><span>" + nEx + " exercices</span><i></i><span>" + esc(NOMS[next.type] || next.type) + "</span></div>" +
       (n.ok ? '<div class="hp"><i style="width:' + pc + '%"></i></div>' : "") +
       '<div class="hrow"><button type="button" class="btn" data-start="' + esc(next.id) + '">' + ICO.play + (n.ok ? "Reprendre · " + pc + " %" : "Démarrer") + "</button>" +
@@ -1030,11 +1096,20 @@ function renderAccueil() {
   const semDocs = B.docs.filter(d => lundi(d.date) === lk);
   const ton = semDocs.reduce((a, d) => a + tonnageSeance(d), 0), mins = semDocs.reduce((a, d) => a + (dureeDoc(d) || 0), 0), series = semDocs.reduce((a, d) => a + Object.keys(d.sets || {}).length, 0);
   const jours = {}; semDocs.forEach(d => { jours[d.date] = 1; });
-  let dh = ""; for (let i = 0; i < 7; i++) { const d = new Date(parseD(lk).getTime() + i * DAY), k = ymd(d); dh += '<span class="' + (jours[k] ? "on " : "") + (k === today() ? "td" : "") + '"><i></i>' + "LMMJVSD"[i] + "</span>"; }
-  $("wkcard").innerHTML = '<div class="wk2"><div class="ring sm"><svg viewBox="0 0 104 104"><circle class="bgc" cx="52" cy="52" r="44"/><circle class="fgc" cx="52" cy="52" r="44" stroke-dasharray="' + C.toFixed(2) + '" stroke-dashoffset="' + (C * (1 - Math.min(1, fait / GOAL))).toFixed(2) + '"/></svg>' +
-    '<div class="lbl"><b class="num">' + fait + "/" + GOAL + "</b></div></div><div><h3>" + (fait >= GOAL ? "Objectif de la semaine atteint" : "Cette semaine : " + fait + " séance" + (fait > 1 ? "s" : "") + " sur " + GOAL) + "</h3>" +
+  const semP = Object.values(SBYID).filter(s => lundiSem(s) === lk), noyau = semP.filter(obligatoire);
+  const prevJ = {}; semP.forEach(s => { const st = statutSeance(s), k = st.prevue; if (st.etat === "faite" || st.etat === "rattrapee") return;
+    const c = !obligatoire(s) ? "plan" : st.etat === "manquee" ? "miss" : st.etat === "retard" ? "late" : "plan"; if (!prevJ[k] || c === "late") prevJ[k] = c; });
+  const nFait = noyau.filter(s => { const e = statutSeance(s).etat; return e === "faite"; }).length;
+  const nBonus = semP.filter(s => !obligatoire(s) && statutSeance(s).etat === "faite").length;
+  const obj = noyau.length || GOAL, fa = noyau.length ? nFait : fait;
+  let dh = ""; for (let i = 0; i < 7; i++) { const k = addJ(lk, i), c = jours[k] ? "on" : prevJ[k] || ""; dh += '<span class="' + c + (k === today() ? " td" : "") + '"><i></i>' + "LMMJVSD"[i] + "</span>"; }
+  $("wkcard").innerHTML = '<div class="wk2"><div class="ring sm"><svg viewBox="0 0 104 104"><circle class="bgc" cx="52" cy="52" r="44"/><circle class="fgc" cx="52" cy="52" r="44" stroke-dasharray="' + C.toFixed(2) + '" stroke-dashoffset="' + (C * (1 - Math.min(1, fa / obj))).toFixed(2) + '"/></svg>' +
+    '<div class="lbl"><b class="num">' + fa + "/" + obj + "</b></div></div><div><h3>" + (fa >= obj ? "Séances de la semaine faites" : "Cette semaine : " + fa + " séance" + (fa > 1 ? "s" : "") + " sur " + obj) + (nBonus ? ' <span class="bon">+ ' + nBonus + " bonus</span>" : "") + "</h3>" +
     (st ? '<div class="streak">' + ICO.flamme + st + " semaine" + (st > 1 ? "s" : "") + " d'affilée</div>" : '<div class="streak" style="color:var(--mut)">' + ICO.flamme + SEUIL + " séances/sem. pour lancer ta série</div>") +
     '<div class="days">' + dh + "</div></div></div>";
+  $("rattrap").hidden = !AS.manquees.length;
+  $("rattrap").innerHTML = AS.manquees.length ? "<h3>À rattraper</h3>" + AS.manquees.map(s => '<div class="rl"><div><b>' + esc(s.nom) + "</b><small>S" + W_OF[s.id].num + " · prévue le " + esc(dCourt(datePrevue(s))) + '</small></div><button type="button" class="pill" data-start="' + esc(s.id) + '">' + (compte(s).ok ? "Reprendre" : "Rattraper") + "</button></div>").join("") +
+    '<p class="dek">Rattrapée, elle compte comme faite dans ton suivi.</p>' : "";
   $("wkkpi").innerHTML = '<div><b class="num">' + tonnes(ton) + "</b>tonnage</div><div><b class=\"num\">" + Math.round(mins) + "<i>min</i></b>actif</div><div><b class=\"num\">" + series + "</b>séries</div>";
 
   DEP = departLocal();
@@ -1075,6 +1150,16 @@ const DRAFT = {};
 function busyTyping() { const a = document.activeElement; return a && a.tagName === "INPUT" && $("main").contains(a); }
 $("p-kicker").textContent = P.athlete ? "Coach · " + P.athlete : "Coach hybride";
 $("p-titre").innerHTML = "<b>" + esc(P.titre || "Programme") + "</b>" + (P.sous_titre ? " · " + esc(P.sous_titre) : "");
+function badgeEtat(s) {
+  const st = statutSeance(s), b = (c, x) => '<span class="badge-etat ' + c + '">' + esc(x) + "</span>";
+  const bon = obligatoire(s) ? "" : b("mut", "Bonus");
+  if (st.etat === "rattrapee") return b("ok", "Rattrapée le " + dCourt(st.date)) + bon;
+  if (st.etat === "faite") return b("ok", "Faite le " + dCourt(st.date)) + bon;
+  if (st.etat === "manquee") return obligatoire(s) ? b("bad", "Manquée · à rattraper") : b("mut", "Bonus non fait");
+  if (st.etat === "retard") return obligatoire(s) ? b("warn", "En retard") : bon;
+  if (st.etat === "jour") return b("", "Aujourd'hui") + bon;
+  return bon;
+}
 function renderProg() {
   const w = P.semaines[W]; let tot = 0, ok = 0;
   $("theme").textContent = "Semaine " + w.num + (w.theme ? " · " + w.theme : "");
@@ -1085,7 +1170,7 @@ function renderProg() {
     tot += n.tot; ok += n.ok;
     const nEx = s.blocs.reduce((a, b) => a + b.exercices.length, 0);
     h += '<details class="s" style="--c:' + c + ";animation-delay:" + (si * 50) + 'ms" data-si="' + si + '" data-sid="' + esc(s.id) + '"' + ((OPEN ? s.id === OPEN : si === Math.max(0, firstTodo)) ? " open" : "") + "><summary><span class=\"tic\">" + icoType(s.type) + "</span><div>" +
-      '<div class="day">' + esc(s.jour || NOMS[s.type] || "") + (d && n.ok ? " · faite le " + esc(dCourt(d.date)) : "") + '</div><div class="sname">' + esc(s.nom) + "</div>" +
+      '<div class="day">' + esc(s.jour || NOMS[s.type] || "") + badgeEtat(s) + '</div><div class="sname">' + esc(s.nom) + "</div>" +
       '<div class="meta">' + esc(NOMS[s.type] || s.type) + " · " + s.blocs.length + " blocs · " + nEx + " exercices</div>" +
       (n.ok ? '<div class="prog-s num">' + (n.ok >= n.tot ? "✓ terminée · " : "") + n.ok + "/" + n.tot + " séries</div>" : "") +
       '</div><div class="dur num">' + esc(s.duree_min) + "<small>min</small></div></summary><div class=\"body\">" +
@@ -1625,13 +1710,18 @@ function renderStats() {
   const B = bilan(), wNow = semActuelle(), tr = tonnageReel(), tp = tonnagePlan(wNow);
   const ecs = EXOS.map(ecart).filter(Boolean), moy = ecs.length ? ecs.reduce((a, e) => a + e.pct, 0) / ecs.length : null;
   const pc = moy == null ? null : Math.round(100 + moy);
-  const vd = pc == null ? ["neutre", "Valide tes premières séries chargées pour te comparer au plan."]
+  const AS = assiduite(), ta = AS.taux == null ? null : Math.round(AS.taux * 100), nm = AS.manquees.length;
+  const vdc = pc == null ? ["neutre", "Valide tes premières séries chargées pour te comparer au plan."]
     : pc > 105 ? ["", "En avance sur le plan : charges à " + pc + " % du prévu"]
     : pc >= 95 ? ["", "Dans le plan : charges à " + pc + " % du prévu"]
     : ["warn", "Charges à " + pc + " % du prévu : on ajuste au prochain bilan"];
-  $("kpis").innerHTML = '<div class="k3"><div><b class="num">' + B.n + "</b>séance" + (B.n > 1 ? "s" : "") + "</div><div><b class=\"num\">" + tonnes(B.ton) + '</b>tonnage</div><div><b class="num" style="color:var(--gold)">' + B.pr + "</b>records</div></div>" +
+  const vd = ta != null && ta < 80 ? ["warn", (nm ? nm + " séance" + (nm > 1 ? "s" : "") + " manquée" + (nm > 1 ? "s" : "") + " : assiduité à " + ta + " %. " + (nm > 1 ? "Rattrape-les" : "Rattrape-la") + " pour remonter." : "Assiduité à " + ta + " % : des séances incomplètes tirent ton suivi vers le bas.")]
+    : ta != null ? [vdc[0] === "neutre" ? "" : vdc[0], "Assiduité " + ta + " % · " + (vdc[0] === "neutre" ? "toutes les séances prévues sont faites" : vdc[1].charAt(0).toLowerCase() + vdc[1].slice(1))] : vdc;
+  const semL = Object.keys(AS.parSemaine).map(k => "S" + k + " " + AS.parSemaine[k] + " %").join(" · ");
+  $("kpis").innerHTML = '<div class="k3"><div><b class="num">' + B.n + "</b>séance" + (B.n > 1 ? "s" : "") + '</div><div><b class="num"' + (ta != null && ta < 80 ? ' style="color:var(--warn)"' : "") + ">" + (ta == null ? "—" : ta + "<i>%</i>") + '</b>assiduité</div><div><b class="num" style="color:var(--gold)">' + B.pr + "</b>records</div></div>" +
     '<div class="verdict ' + vd[0] + '">' + (vd[0] ? ICO.chrono : ICO.check) + esc(vd[1]) + "</div>" +
-    (tp ? '<p class="dek num">Tonnage de la semaine ' + wNow + " : " + Math.round((tr[wNow] || 0) / tp * 100) + " % du prévu</p>" : "");
+    (semL ? '<p class="dek num">Semaines : ' + esc(semL) + (AS.rattrapees.length ? " · " + AS.rattrapees.length + " rattrapée" + (AS.rattrapees.length > 1 ? "s" : "") : "") + (AS.bonus ? " · " + AS.bonus + " bonus" : "") + "</p>" : "") +
+    '<p class="dek num">Tonnage total ' + esc(tonnes(B.ton)) + (tp ? " · semaine " + wNow + " : " + Math.round((tr[wNow] || 0) / tp * 100) + " % du prévu" : "") + "</p>";
 
   const HIST = Object.keys(B.rc.best).filter(k => !OCC[k]).sort((x, y) => nomEx(x).localeCompare(nomEx(y), "fr"));
   const LISTE = EXOS.concat(HIST);
@@ -1789,7 +1879,8 @@ function majBk() {
   $("bk").classList.toggle("due", n > 0 && (!last || j >= 7));
 }
 $("bk-send").addEventListener("click", async () => {
-  const data = {app: "coach-hybride", version: 1, exporte_le: new Date().toISOString(), programme: P.titre, seances: S.seances, pesees: S.pesees};
+  const data = {app: "coach-hybride", version: 1, exporte_le: new Date().toISOString(), programme: P.titre, seances: S.seances, pesees: S.pesees,
+    assiduite: (() => { const a = assiduite(); return {taux: a.taux == null ? null : Math.round(a.taux * 1000) / 10, parSemaine: a.parSemaine, manquees: a.manquees.map(s => s.id), rattrapees: a.rattrapees, bonus: a.bonus}; })()};
   const nom = "coach-historique-" + today() + ".json", blob = new Blob([JSON.stringify(data)], {type: "application/json"});
   const fichier = new File([blob], nom, {type: "application/json"});
   let ok = false;
